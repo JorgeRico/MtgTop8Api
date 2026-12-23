@@ -21,7 +21,40 @@ class LeagueQueries:
         conn   = await self.db.getSupabase()
         result = conn.table('leagues').select('id, name, isLegacy, current, year, location, locationName, classification').eq('active', 1).eq('current', 1).order("id", desc=True).execute()
 
-        return result.data
+        leagues = result.data or []
+        if not leagues:
+            return leagues
+
+        league_ids = [league['id'] for league in leagues]
+        tournaments_res = (
+            conn.table('tournaments')
+            .select('idLeague, date')
+            .in_('idLeague', league_ids)
+            .execute()
+        )
+        tournaments = tournaments_res.data or []
+
+        last_date_by_league = {}
+        for tournament in tournaments:
+            league_id = tournament['idLeague']
+            date_str = str(tournament.get('date') or '')
+            current = last_date_by_league.get(league_id)
+            if not date_str:
+                continue
+            if current is None:
+                last_date_by_league[league_id] = date_str
+                continue
+            try:
+                if datetime.strptime(date_str, '%d/%m/%y') > datetime.strptime(current, '%d/%m/%y'):
+                    last_date_by_league[league_id] = date_str
+            except Exception:
+                # if date parsing fails, keep the existing selection
+                pass
+
+        for league in leagues:
+            league['lastTournamentDate'] = last_date_by_league.get(league['id'])
+
+        return leagues
     
     # get past leagues - other years
     async def getPastLeagues(self, init_range, end_range):
@@ -118,6 +151,40 @@ class LeagueQueries:
         result = conn.table('leagues').select('id', count="exact").eq('active', 1).eq('current', 0).execute()
 
         return result.count
+
+    # get summary for active/current leagues
+    async def getCurrentLeaguesSummary(self):
+        conn = await self.db.getSupabase()
+
+        leagues_res = conn.table('leagues').select('id', count="exact").eq('active', 1).eq('current', 1).execute()
+        league_rows = leagues_res.data or []
+        league_ids = [league['id'] for league in league_rows]
+        active_leagues = leagues_res.count if leagues_res.count is not None else len(league_rows)
+
+        if not league_ids:
+            return {
+                'activeLeagues': active_leagues,
+                'totalDecks': 0,
+                'totalPlayers': 0
+            }
+
+        tournaments_res = conn.table('tournaments').select('id, players').in_('idLeague', league_ids).execute()
+        tournaments = tournaments_res.data or []
+        tournament_ids = [tournament['id'] for tournament in tournaments]
+        total_players = sum(int(tournament.get('players') or 0) for tournament in tournaments)
+
+        total_decks = 0
+        if tournament_ids:
+            players_res = conn.table('players').select('idDeck').in_('idTournament', tournament_ids).execute()
+            player_rows = players_res.data or []
+            deck_ids = [row['idDeck'] for row in player_rows if row.get('idDeck') is not None]
+            total_decks = len(set(deck_ids))
+
+        return {
+            'activeLeagues': active_leagues,
+            'totalDecks': total_decks,
+            'totalPlayers': total_players
+        }
     
     # get league info
     async def getLeagueData(self, id):

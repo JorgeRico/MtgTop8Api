@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Path, Query
 from codes.codes import HTTP_200, HTTP_404, TOP, MAINBOARD, SIDEBOARD, PLAYERS
 from typing import Any
-from schemas.league import League, IdLeague, HomeLeagues, HomePastLeagues, LeagueAverage, HomePastLeaguesV1
+from schemas.league import League, IdLeague, HomeLeagues, HomePastLeagues, LeagueAverage, HomePastLeaguesV1, CurrentLeaguesSummary
 from schemas.stats import Stats, STATS_LIMIT
 from schemas.card import MAINDECK_CARD, SIDEBOARD_CARD
 from schemas.tournament import Tournament
@@ -51,6 +51,18 @@ async def getLeagueData() -> Any:
     result = await query.getCurrentLeagues()
 
     if result is None or id is None:
+        raise HTTPException(status_code=HTTP_404, detail="League not found")
+
+    return result
+
+
+@cached(cache)
+@router.get("/current/summary", response_model=CurrentLeaguesSummary, status_code=HTTP_200, description="Current leagues summary")
+async def getCurrentLeaguesSummary() -> Any:
+    query  = LeagueQueries()
+    result = await query.getCurrentLeaguesSummary()
+
+    if result is None:
         raise HTTPException(status_code=HTTP_404, detail="League not found")
 
     return result

@@ -1,14 +1,15 @@
 from pydantic import BaseModel, Field
 
 class League(BaseModel):
-    id             : int
-    name           : str
-    isLegacy       : int
-    current        : int
-    year           : int
-    location       : str | None
-    locationName   : str | None
-    classification : str | None
+    id                 : int
+    name               : str
+    isLegacy           : int
+    current            : int
+    year               : int
+    location           : str | None
+    locationName       : str | None
+    classification     : str | None
+    lastTournamentDate : str | None = None
 
 class IdLeague(BaseModel):
     id : int
@@ -47,3 +48,9 @@ class LeagueWithTournamentWinners(BaseModel):
 class HomePastLeaguesV1(BaseModel):
     leagues : list[LeagueWithTournamentWinners]
     total   : int = Field(ge=0)
+
+
+class CurrentLeaguesSummary(BaseModel):
+    activeLeagues : int = Field(ge=0)
+    totalDecks    : int = Field(ge=0)
+    totalPlayers  : int = Field(ge=0)
