@@ -29,6 +29,88 @@ class LeagueQueries:
         result = conn.table('leagues').select('id, name, isLegacy, current, year, location, locationName, classification').eq('active', 1).eq('current', 0).range(init_range, end_range).order("year", desc=True).execute()
 
         return result.data
+
+    # get past leagues with winner of the most recent (last) tournament per league
+    async def getPastLeaguesWithTournamentWinners(self, init_range, end_range):
+        conn = await self.db.getSupabase()
+        leagues_res = (
+            conn.table('leagues')
+            .select('id, name, isLegacy, current, year, location, locationName, classification')
+            .eq('active', 1).eq('current', 0)
+            .range(init_range, end_range)
+            .order('year', desc=True)
+            .execute()
+        )
+        leagues = leagues_res.data or []
+        if not leagues:
+            return leagues
+
+        league_ids = [league['id'] for league in leagues]
+
+        tournaments_res = (
+            conn.table('tournaments')
+            .select('id, name, idLeague, date, players')
+            .in_('idLeague', league_ids)
+            .execute()
+        )
+        tournaments = tournaments_res.data or []
+
+        # count tournaments/players per league and pick most recent tournament (date format: dd/mm/yy)
+        tournament_count_by_league = {}
+        players_count_by_league = {}
+        last_tournament_by_league = {}
+        for tournament in tournaments:
+            league_id = tournament['idLeague']
+            tournament_count_by_league[league_id] = tournament_count_by_league.get(league_id, 0) + 1
+            players_count_by_league[league_id] = players_count_by_league.get(league_id, 0) + int(tournament.get('players') or 0)
+
+            current = last_tournament_by_league.get(league_id)
+            if current is None:
+                last_tournament_by_league[league_id] = tournament
+                continue
+            try:
+                current_date = datetime.strptime(str(current.get('date', '')), '%d/%m/%y')
+                new_date = datetime.strptime(str(tournament.get('date', '')), '%d/%m/%y')
+                if new_date > current_date:
+                    last_tournament_by_league[league_id] = tournament
+            except Exception:
+                # if date parsing fails, keep the existing selection
+                pass
+
+        last_tournaments = list(last_tournament_by_league.values())
+        tournament_ids = [tournament['id'] for tournament in last_tournaments]
+
+        winners_by_tournament = {}
+        if tournament_ids:
+            players_res = (
+                conn.table('players')
+                .select('id, name, idDeck, idTournament')
+                .in_('idTournament', tournament_ids)
+                .eq('position', 1)
+                .execute()
+            )
+            for player in (players_res.data or []):
+                # keep first if duplicates exist
+                winners_by_tournament.setdefault(player['idTournament'], player)
+
+        for league in leagues:
+            league['tournamentsCount'] = tournament_count_by_league.get(league['id'], 0)
+            league['totalPlayers'] = players_count_by_league.get(league['id'], 0)
+            tournament = last_tournament_by_league.get(league['id'])
+            if not tournament:
+                league['winner'] = None
+                continue
+
+            winner = winners_by_tournament.get(tournament['id'])
+            league['winner'] = {
+                'tournamentId': tournament['id'],
+                'tournamentName': tournament['name'],
+                'playerId': winner['id'] if winner else None,
+                'playerName': winner['name'] if winner else None,
+                'idDeck': winner['idDeck'] if winner else None,
+            }
+
+        return leagues
     
     # get count past leagues - other years
     async def getCountPastLeagues(self):

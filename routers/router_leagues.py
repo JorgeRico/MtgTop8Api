@@ -1,7 +1,7 @@
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, HTTPException, Path, Query
 from codes.codes import HTTP_200, HTTP_404, TOP, MAINBOARD, SIDEBOARD, PLAYERS
 from typing import Any
-from schemas.league import League, IdLeague, HomeLeagues, HomePastLeagues, LeagueAverage
+from schemas.league import League, IdLeague, HomeLeagues, HomePastLeagues, LeagueAverage, HomePastLeaguesV1
 from schemas.stats import Stats, STATS_LIMIT
 from schemas.card import MAINDECK_CARD, SIDEBOARD_CARD
 from schemas.tournament import Tournament
@@ -58,13 +58,29 @@ async def getLeagueData() -> Any:
 
 @cached(cache)
 @router.get("/past", response_model=HomePastLeagues, status_code=HTTP_200, description="Leagues info")
-async def getLeagueData(page: int = 1, limit: int = 5) -> Any:
+async def getPastLeagues(page: int = Query(1, ge=1), limit: int = Query(5, ge=1, le=100)) -> Any:
     init_range = (page-1) * limit
     end_range  = init_range + (limit-1)
 
     query  = LeagueQueries()
     total  = await query.getCountPastLeagues()
     result = await query.getPastLeagues(init_range, end_range)
+
+    if result is None or total is None:
+        raise HTTPException(status_code=HTTP_404, detail="League not found")
+
+    return { 'leagues' : result, 'total' : total }
+
+
+@cached(cache)
+@router.get("/v1/past", response_model=HomePastLeaguesV1, status_code=HTTP_200, description="Past leagues with last tournament winner (v1)")
+async def getPastLeaguesV1(page: int = Query(1, ge=1), limit: int = Query(5, ge=1, le=100)) -> Any:
+    init_range = (page-1) * limit
+    end_range  = init_range + (limit-1)
+
+    query  = LeagueQueries()
+    total  = await query.getCountPastLeagues()
+    result = await query.getPastLeaguesWithTournamentWinners(init_range, end_range)
 
     if result is None or total is None:
         raise HTTPException(status_code=HTTP_404, detail="League not found")
