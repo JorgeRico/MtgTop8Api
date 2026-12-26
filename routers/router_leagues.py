@@ -1,8 +1,8 @@
 from fastapi import APIRouter, HTTPException, Path, Query
 from codes.codes import HTTP_200, HTTP_404, TOP, MAINBOARD, SIDEBOARD, PLAYERS
 from typing import Any
-from schemas.league import League, IdLeague, HomeLeagues, HomePastLeagues, LeagueAverage, HomePastLeaguesV1, CurrentLeaguesSummary
-from schemas.stats import Stats, STATS_LIMIT
+from schemas.league import League, IdLeague, HomeLeagues, HomePastLeagues, LeagueAverage, HomePastLeaguesV1, CurrentLeaguesSummary, LeagueChampion
+from schemas.stats import Stats, STATS_LIMIT, LeaguePlayersStats
 from schemas.card import MAINDECK_CARD, SIDEBOARD_CARD
 from schemas.tournament import Tournament
 from queries.mysql.leagues import LeagueQueries
@@ -135,8 +135,32 @@ async def getLeagueTournamentsData(id: int = Path(gt = 0, title="Id League", des
 
 
 @cached(cache)
+@router.get("/{id}/champions", response_model=list[LeagueChampion], status_code=HTTP_200, description="League Champions")
+async def getLeagueChampions(id: int = Path(gt = 0, title="Id League", description="League resource identifier")) -> Any:
+    query  = LeagueQueries()
+    result = await query.getLeagueChampions(id)
+
+    if len(result) == 0:
+        raise HTTPException(status_code=HTTP_404, detail="No items found")
+
+    return result
+
+
+@cached(cache)
+@router.get("/{id}/stats/players", response_model=LeaguePlayersStats, status_code=HTTP_200, description="League Players Stats")
+async def getLeaguePlayersStats(id: int = Path(gt = 0, title="Id League", description="League resource identifier")):
+    query  = LeagueQueries()
+    result = await query.getLeaguePlayers(id, STATS_LIMIT)
+
+    if len(result) == 0:
+        raise HTTPException(status_code=HTTP_404, detail="No items found")
+
+    return LeaguePlayersStats(players=result)
+
+
+@cached(cache)
 @router.get("/{id}/stats/{options}", response_model=Stats, status_code=HTTP_200, description="League Stats")
-async def getLeagueStatss(id: int = Path(gt = 0, title="Id League", description="League resource identifier"), options: str = Path(title="League Options", description="League resource options")):
+async def getLeagueStats(id: int = Path(gt = 0, title="Id League", description="League resource identifier"), options: str = Path(title="League Options", description="League resource options")):
     query = LeagueQueries()
 
     if options == TOP:
@@ -145,8 +169,6 @@ async def getLeagueStatss(id: int = Path(gt = 0, title="Id League", description=
         result = await query.getLeagueCardsByBoard(id, MAINDECK_CARD, STATS_LIMIT)
     if options == SIDEBOARD:
         result = await query.getLeagueCardsByBoard(id, SIDEBOARD_CARD, STATS_LIMIT)
-    if options == PLAYERS:
-        result = await query.getLeaguePlayers(id, STATS_LIMIT)
 
     if len(result) == 0:
         raise HTTPException(status_code=HTTP_404, detail="No items found")

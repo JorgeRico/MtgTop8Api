@@ -190,8 +190,34 @@ class LeagueQueries:
     async def getLeagueData(self, id):
         conn   = await self.db.getSupabase()
         result = conn.table('leagues').select('id, name, isLegacy, current, year, location, locationName, classification').eq('id', str(id)).execute()
-
-        return result.data[0]
+        league = result.data[0]
+        
+        # get tournaments count for this league
+        tournaments_res = conn.table('tournaments').select('id, date').eq('idLeague', int(id)).execute()
+        league['tournamentsCount'] = tournaments_res.count if tournaments_res.count is not None else 0
+        
+        # get last tournament date for this league
+        if tournaments_res.data and len(tournaments_res.data) > 0:
+            last_date = ''
+            for tournament in tournaments_res.data:
+                date_str = tournament.get('date') or ''
+                if not date_str:
+                    continue
+                try:
+                    if last_date == '':
+                        last_date = date_str
+                    else:
+                        # Compare dates in dd/mm/yy format
+                        if datetime.strptime(date_str, '%d/%m/%y') > datetime.strptime(last_date, '%d/%m/%y'):
+                            last_date = date_str
+                except Exception:
+                    # if date parsing fails, keep the existing selection
+                    pass
+            league['lastTournamentDate'] = last_date
+        else:
+            league['lastTournamentDate'] = ''
+        
+        return league
 
     # get league tournament average num players
     async def getLeagueAverageData(self, id):
@@ -228,6 +254,65 @@ class LeagueQueries:
         values.sort(key=lambda x: datetime.strptime(x['date'], '%d/%m/%y'), reverse=True)
 
         return values
+
+    # get league champions: position 1 player of each tournament, ordered by date descending
+    async def getLeagueChampions(self, id):
+        conn = await self.db.getSupabase()
+
+        tournaments_res = (
+            conn.table('tournaments')
+            .select('id, date, players')
+            .eq('idLeague', int(id))
+            .execute()
+        )
+        tournaments = tournaments_res.data or []
+        if not tournaments:
+            return []
+
+        tournaments_by_id = {tournament['id']: tournament for tournament in tournaments}
+
+        # python needs other query to solve 2 joins
+        players_res = (
+            conn.table('players')
+            .select('name, position, idTournament, decks(name)')
+            .in_('idTournament', list(tournaments_by_id))
+            .eq('position', 1)
+            .execute()
+        )
+
+        winners_by_tournament = {}
+        for player in players_res.data or []:
+            # keep first if duplicates exist
+            winners_by_tournament.setdefault(player['idTournament'], player)
+
+        def parseTournamentDate(date_str):
+            try:
+                return datetime.strptime(str(date_str or ''), '%d/%m/%y')
+            except Exception:
+                return datetime.min
+
+        champions = []
+        for tournament in sorted(tournaments, key=lambda item: parseTournamentDate(item.get('date')), reverse=True):
+            winner = winners_by_tournament.get(tournament['id'])
+            if not winner:
+                continue
+
+            name = str(winner.get('name') or '').strip()
+            if not name:
+                continue
+
+            decks = winner.get('decks')
+            if isinstance(decks, list):
+                decks = decks[0] if decks else {}
+
+            champions.append({
+                'playerName'     : name,
+                'deckName'       : (decks or {}).get('name') or '',
+                'tournamentDate' : tournament.get('date') or '',
+                'numPlayers'     : int(tournament.get('players') or 0),
+            })
+
+        return champions
     
     # get league top cards stats
     async def getTopLeagueCards(self, idLeague, limit):
@@ -280,33 +365,71 @@ class LeagueQueries:
 
         return self.groupAndReorderData(result.data, limit)
     
-    # get league player stats
-    async def getLeaguePlayers(self, idLeague, limit):
-        conn          = await self.db.getSupabase()
-        idTournaments = self.getIdTournaments(conn, idLeague)
+    # get league players: top 8 of each tournament, grouped by player name, ordered by tournament date
+    async def getLeaguePlayers(self, idLeague, limit=None):
+        conn = await self.db.getSupabase()
+
+        tournaments_res = (
+            conn.table('tournaments')
+            .select('id, name, date')
+            .eq('idLeague', int(idLeague))
+            .execute()
+        )
+        tournaments = tournaments_res.data or []
+        if not tournaments:
+            return []
+
+        tournaments_by_id = {tournament['id']: tournament for tournament in tournaments}
 
         # python needs other query to solve 2 joins
-        result = conn.table('players').select('name').in_('idTournament', idTournaments).execute()
+        players_res = (
+            conn.table('players')
+            .select('name, position, idTournament, decks(name)')
+            .in_('idTournament', list(tournaments_by_id))
+            .lte('position', 8)
+            .execute()
+        )
 
-        # count and group items
-        allResults = []
-        for i in result.data:
-            allResults.append(i['name'])
+        def parseTournamentDate(date_str):
+            try:
+                return datetime.strptime(str(date_str or ''), '%d/%m/%y')
+            except Exception:
+                return datetime.min
 
-        res = [[x,allResults.count(x)] for x in set(allResults)]
-        finalResult = []
-        for i in res:
-            item = {
-                "name" : i[0],
-                "num"  : i[1]
+        grouped = {}
+        for player in players_res.data or []:
+            name = str(player.get('name') or '').strip()
+            tournament = tournaments_by_id.get(player.get('idTournament'))
+            if not name or not tournament:
+                continue
+
+            decks = player.get('decks')
+            if isinstance(decks, list):
+                decks = decks[0] if decks else {}
+
+            entry = {
+                'name'           : name,
+                'position'       : player['position'],
+                'tournament'     : tournament['name'],
+                'tournamentDate' : tournament['date'],
+                'deckName'       : (decks or {}).get('name') or '',
             }
-            finalResult.append(item)
+            grouped.setdefault(name, []).append(entry)
 
-        values = sorted(finalResult, key=lambda x: (x['num'], x['name']))
-        reverse = values[::-1]
-        result  = reverse[0:limit]
+        for entries in grouped.values():
+            entries.sort(key=lambda entry: (
+                parseTournamentDate(entry['tournamentDate']),
+                -int(entry['position']),
+            ), reverse=True)
 
-        return result
+        # return all top-8 entries for every player, ordered by most top-8 appearances first
+        return [
+            {'name': name, 'results': grouped[name]}
+            for name in sorted(
+                grouped,
+                key=lambda name: (-len(grouped[name]), name.lower()),
+            )
+        ]
     
     # get tournament idDecks
     def getIdDecks(self, conn, idTournaments):

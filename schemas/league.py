@@ -9,6 +9,7 @@ class League(BaseModel):
     location           : str | None
     locationName       : str | None
     classification     : str | None
+    tournamentsCount   : int = Field(default=0, ge=0)
     lastTournamentDate : str | None = None
 
 class IdLeague(BaseModel):
@@ -26,9 +27,19 @@ class LeagueAverage(BaseModel):
     average : int
 
 
-class TournamentWinner(BaseModel):
+class ChampionInfo(BaseModel):
     tournamentId   : int = Field(gt=0)
-    playerName     : str | None = None
+    tournamentName : str = Field(min_length=1)
+    playerId       : int | None = Field(default=None, gt=0)
+    playerName     : str | None = Field(default=None, min_length=1)
+    idDeck         : int | None = Field(default=None, gt=0)
+
+
+class LeagueChampion(BaseModel):
+    playerName     : str = Field(min_length=1)
+    deckName       : str = ""
+    tournamentDate : str = Field(min_length=1)
+    numPlayers     : int = Field(ge=0)
 
 
 class LeagueWithTournamentWinners(BaseModel):
@@ -42,7 +53,7 @@ class LeagueWithTournamentWinners(BaseModel):
     classification   : str | None = None
     tournamentsCount : int = Field(ge=0)
     totalPlayers     : int = Field(ge=0)
-    winner           : TournamentWinner | None = None
+    winner           : ChampionInfo | None = None
 
 
 class HomePastLeaguesV1(BaseModel):
