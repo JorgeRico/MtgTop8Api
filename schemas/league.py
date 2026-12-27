@@ -1,5 +1,12 @@
 from pydantic import BaseModel, Field
 
+class ChampionInfo(BaseModel):
+    tournamentId   : int = Field(gt=0)
+    tournamentName : str = Field(min_length=1)
+    playerId       : int | None = Field(default=None, gt=0)
+    playerName     : str | None = Field(default=None, min_length=1)
+    idDeck         : int | None = Field(default=None, gt=0)
+
 class League(BaseModel):
     id                 : int = Field(gt=0)
     name               : str = Field(min_length=1)
@@ -27,13 +34,6 @@ class HomePastLeagues(BaseModel):
 
 class LeagueAverage(BaseModel):
     average : int = Field(ge=0)
-
-class ChampionInfo(BaseModel):
-    tournamentId   : int = Field(gt=0)
-    tournamentName : str = Field(min_length=1)
-    playerId       : int | None = Field(default=None, gt=0)
-    playerName     : str | None = Field(default=None, min_length=1)
-    idDeck         : int | None = Field(default=None, gt=0)
 
 class LeagueChampion(BaseModel):
     playerName     : str = Field(min_length=1)
