@@ -17,6 +17,9 @@ class TournamentQueries:
     async def getTournaments(self, idTournament):
         conn   = await self.db.getSupabase()
         result = conn.table('tournaments').select('id, name, date, idLeague, players, leagues(isLegacy, year, name)').eq('id', str(idTournament)).order("id", desc=True).execute()
+
+        if not result.data:
+            return None
         
         # data conversion - compatibillity with mysql old results
         item = {
@@ -84,41 +87,33 @@ class TournamentQueries:
     
     # get tournament idDecks
     def getIdDecks(self, conn, idTournament):
-        result = conn.table('players').select('idDeck, tournaments()').eq('idTournament', str(idTournament)).execute()
+        result = (
+            conn.table('players')
+            .select('idDeck')
+            .eq('idTournament', str(idTournament))
+            .execute()
+        )
 
-        idDecks = []
-        for i in result.data:
-            idDecks.append(i['idDeck'])
-
-        return idDecks
+        return [row['idDeck'] for row in (result.data or [])]
 
     # process data
     def groupAndReorderData(self, result, limit):
-        allCards = []
-        for item in result:
-            if item['name'] not in allCards:
-                allCards.append(item['name'])
+        grouped = {}
+        for row in result or []:
+            name = row['name']
+            card = grouped.get(name)
+            if card is None:
+                grouped[name] = {
+                    'name'  : name,
+                    'num'   : int(row.get('num') or 0),
+                    'imgUrl': row.get('imgUrl') or '',
+                }
+            else:
+                card['num']    += int(row.get('num') or 0)
+                card['imgUrl'] = row.get('imgUrl') or ''
 
-        finalResult = []
-        for item in allCards:
-            total = 0
-            img   = ""
-
-            for xitem in result:
-                if xitem['name'] == item:
-                    total = total + int(xitem['num'])
-                    img   = xitem['imgUrl']
-
-            item = {
-                "name"   : item,
-                "num"    : total,
-                "imgUrl" : img
-            }
-
-            finalResult.append(item)
-
-        values = sorted(finalResult, key=lambda x: (x['num'], x['name']))
-        reverse = values[::-1]
-        result  = reverse[0:limit]
-
-        return result
+        return sorted(
+            grouped.values(),
+            key = lambda x: (x['num'], x['name']),
+            reverse = True,
+        )[:limit]
