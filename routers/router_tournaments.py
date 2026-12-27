@@ -23,7 +23,7 @@ async def getAllIdTournaments() -> Any:
     query  = TournamentQueries()
     result = await query.getAllTournaments()
 
-    if result is None or id is None:
+    if not result:
         raise HTTPException(status_code=HTTP_404, detail="Tournaments not found")
 
     return result
@@ -60,10 +60,12 @@ async def getTopTournamentStats(id: int = Path(gt = 0, title="Id League", descri
 
     if options == TOP:
         result = await query.getTournamentTopCards(id, STATS_LIMIT)
-    if options == MAINBOARD:
+    elif options == MAINBOARD:
         result = await query.getTournamentCardsByBoardType(id, MAINDECK_CARD, STATS_LIMIT)
-    if options == SIDEBOARD:
+    elif options == SIDEBOARD:
         result = await query.getTournamentCardsByBoardType(id, SIDEBOARD_CARD, STATS_LIMIT)
+    else:
+        raise HTTPException(status_code=HTTP_404, detail="No items found")
 
     if len(result) == 0:
         raise HTTPException(status_code=HTTP_404, detail="No items found")

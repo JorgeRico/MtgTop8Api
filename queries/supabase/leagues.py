@@ -196,6 +196,8 @@ class LeagueQueries:
     async def getLeagueData(self, id):
         conn   = await self.db.getSupabase()
         result = conn.table('leagues').select('id, name, isLegacy, current, year, location, locationName, classification').eq('id', str(id)).execute()
+        if not result.data:
+            return None
         league = result.data[0]
         
         # get tournaments count for this league
@@ -233,6 +235,9 @@ class LeagueQueries:
     async def getLeagueAverageData(self, id):
         conn   = await self.db.getSupabase()
         result = conn.table('tournaments').select('id, players').eq('idLeague', str(id)).execute()
+
+        if not result.data:
+            return None
 
         total = 0
         for i in result.data:

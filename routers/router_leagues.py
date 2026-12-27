@@ -23,7 +23,7 @@ async def getAllLeagues() -> Any:
     query  = LeagueQueries()
     result = await query.getAllIdLeagues()
 
-    if result is None or id is None:
+    if not result:
         raise HTTPException(status_code=HTTP_404, detail="Leagues not found")
 
     return result
@@ -34,12 +34,12 @@ async def getLeagueData() -> Any:
     query  = LeagueQueries()
     currentResult = await query.getCurrentLeagues()
 
-    if currentResult is None or id is None:
+    if currentResult is None:
         raise HTTPException(status_code=HTTP_404, detail="League not found")
     
-    pastResult = await query.getPastLeagues()
+    pastResult = await query.getPastLeagues(0, 4)
 
-    if pastResult is None or id is None:
+    if pastResult is None:
         raise HTTPException(status_code=HTTP_404, detail="League not found")
 
     return { 'current' : currentResult, 'past' : pastResult }
@@ -50,7 +50,7 @@ async def getLeagueData() -> Any:
     query  = LeagueQueries()
     result = await query.getCurrentLeagues()
 
-    if result is None or id is None:
+    if result is None:
         raise HTTPException(status_code=HTTP_404, detail="League not found")
 
     return result
@@ -106,7 +106,7 @@ async def getLeagueData(id: int = Path(gt = 0, title="Id League", description="L
     query  = LeagueQueries()
     result = await query.getLeagueData(id)
 
-    if result is None or id is None:
+    if result is None:
         raise HTTPException(status_code=HTTP_404, detail="League not found")
 
     return result
@@ -117,7 +117,7 @@ async def getLeagueData(id: int = Path(gt = 0, title="Id League", description="L
     query  = LeagueQueries()
     result = await query.getLeagueAverageData(id)
 
-    if result is None or id is None:
+    if result is None:
         raise HTTPException(status_code=HTTP_404, detail="League not found")
 
     return result
@@ -165,10 +165,12 @@ async def getLeagueStats(id: int = Path(gt = 0, title="Id League", description="
 
     if options == TOP:
         result = await query.getTopLeagueCards(id, STATS_LIMIT)
-    if options == MAINBOARD:
+    elif options == MAINBOARD:
         result = await query.getLeagueCardsByBoard(id, MAINDECK_CARD, STATS_LIMIT)
-    if options == SIDEBOARD:
+    elif options == SIDEBOARD:
         result = await query.getLeagueCardsByBoard(id, SIDEBOARD_CARD, STATS_LIMIT)
+    else:
+        raise HTTPException(status_code=HTTP_404, detail="No items found")
 
     if len(result) == 0:
         raise HTTPException(status_code=HTTP_404, detail="No items found")

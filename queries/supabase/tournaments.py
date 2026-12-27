@@ -17,6 +17,9 @@ class TournamentQueries:
     async def getTournaments(self, idTournament):
         conn   = await self.db.getSupabase()
         result = conn.table('tournaments').select('id, name, date, idLeague, players, leagues(isLegacy, year, name)').eq('id', str(idTournament)).order("id", desc=True).execute()
+
+        if not result.data:
+            return None
         
         # data conversion - compatibillity with mysql old results
         item = {
